@@ -56,7 +56,11 @@ Screenshots:
 ## 🛠 Technologies
 
 - Framework: `React 19`
-- Styles: `Tailwind CSS`
+- Language: `TypeScript 6`
+- Build: `Vite 8`
+- Styles: `Tailwind CSS 4`
+- Testing: `Vitest 5`
+- Runtime: `Node 24`
 - Deployment: `GitHub Pages`
 
 ---
