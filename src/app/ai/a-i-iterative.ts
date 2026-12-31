@@ -99,6 +99,8 @@ export class AIIterative extends Connect4AI {
         const validMoves: BoardLocation[] = this.getValidMoves(board);
 
         this.updateWeightsFromHistory(gameHistory);
+        // Scores depend on the weights and on which color the AI has, and both can change between turns.
+        positionCache.clear();
 
         // The deep search scores positions heuristically, so a win or a loss that
         // is one move away can be out-scored by a comfortable looking line. Settle
@@ -117,7 +119,7 @@ export class AIIterative extends Connect4AI {
         let bestScore = Number.NEGATIVE_INFINITY;
 
         for (const move of validMoves) {
-            const score = this.evaluateMoveWithDP(board, move, gameHistory, this.depth);
+            const score = this.evaluateMoveWithDP(board, move, gameHistory, this.depth, true, bestScore);
             if (score > bestScore) {
                 bestScore = score;
                 bestMove = move;
@@ -127,22 +129,24 @@ export class AIIterative extends Connect4AI {
         return bestMove;
     };
 
+    // Scores `move` by playing it, then letting each side in turn pick its best answer:
+    // the AI goes for the highest score, the player for the lowest.
     evaluateMoveWithDP(
         board: COLOR[][],
         move: BoardLocation,
         gameHistory: Game[],
         depth: number,
-        isMaximizing: boolean = true,
+        isAIMove: boolean = true,
         alpha: number = Number.NEGATIVE_INFINITY,
         beta: number = Number.POSITIVE_INFINITY
     ): number {
-        const boardKey = this.createBoardKey(board, move, depth, isMaximizing);
+        const boardKey = this.createBoardKey(board, move, depth, isAIMove);
 
         if (positionCache.has(boardKey)) {
             return positionCache.get(boardKey)!;
         }
 
-        const newBoard = this.simulateMove(board, move);
+        const newBoard = this.simulateMove(board, move, isAIMove ? this.color : this.player1Color);
 
         if (depth === 0 || isGameOver(newBoard)) {
             const score = this.evaluatePosition(newBoard);
@@ -150,8 +154,15 @@ export class AIIterative extends Connect4AI {
             return score;
         }
 
-        const validMoves = this.getValidMoves(newBoard);
-        let bestScore = isMaximizing ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+        // Middle columns are usually strongest; trying them first lets more of the rest be skipped.
+        const center = (newBoard[0].length - 1) / 2;
+        const validMoves = this.getValidMoves(newBoard)
+            .sort((a, b) => Math.abs(a.column - center) - Math.abs(b.column - center));
+        const isAIReply = !isAIMove;
+        let bestScore = isAIReply ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY;
+        let wasCutShort = false;
+        const startAlpha = alpha;
+        const startBeta = beta;
 
         for (const nextMove of validMoves) {
             const score = this.evaluateMoveWithDP(
@@ -159,12 +170,12 @@ export class AIIterative extends Connect4AI {
                 nextMove,
                 gameHistory,
                 depth - 1,
-                !isMaximizing,
+                isAIReply,
                 alpha,
                 beta
             );
 
-            if (isMaximizing) {
+            if (isAIReply) {
                 bestScore = Math.max(bestScore, score);
                 alpha = Math.max(alpha, score);
             } else {
@@ -173,11 +184,15 @@ export class AIIterative extends Connect4AI {
             }
 
             if (beta <= alpha) {
+                wasCutShort = true;
                 break;
             }
         }
 
-        positionCache.set(boardKey, bestScore);
+        // A score outside the window is only a limit, not the real value, so it can't be reused.
+        if (!wasCutShort && bestScore > startAlpha && bestScore < startBeta) {
+            positionCache.set(boardKey, bestScore);
+        }
         return bestScore;
     }
 
@@ -255,12 +270,27 @@ export class AIIterative extends Connect4AI {
     }
 
     evaluateHistoricalPatterns(board: COLOR[][]): number {
+        if (patternCache.size === 0) return 0;
+
         let patternScore = 0;
+        const radius = 3;
+        const width = radius * 2 + 1;
+        const outside = Array(width).fill(BLANK).join(',');
+        // Neighboring spots share most of their rows, so each stretch of a row is only joined once.
+        const rowParts = board.map(row => {
+            const padded = [...Array(radius).fill(BLANK), ...row, ...Array(radius).fill(BLANK)];
+            return row.map((_, col) => padded.slice(col, col + width).join(','));
+        });
 
         for (let row = 0; row < board.length; row++) {
             for (let col = 0; col < board[0].length; col++) {
-                const pattern = this.extractLocalPattern(board, row, col, 3);
-                const patternKey = pattern.join(',');
+                // Learned patterns are all centered on a winning piece, never on an empty spot.
+                if (board[row][col] === BLANK) continue;
+
+                let patternKey = '';
+                for (let r = row - radius; r <= row + radius; r++) {
+                    patternKey += (patternKey ? ',' : '') + (rowParts[r]?.[col] ?? outside);
+                }
 
                 if (patternCache.has(patternKey)) {
                     patternScore += patternCache.get(patternKey)! * weights.gameHistoryBias;
@@ -271,14 +301,14 @@ export class AIIterative extends Connect4AI {
         return patternScore;
     }
 
-    createBoardKey(board: COLOR[][], move: BoardLocation, depth: number, isMaximizing: boolean): string {
+    createBoardKey(board: COLOR[][], move: BoardLocation, depth: number, isAIMove: boolean): string {
         const boardStr = board.map(row => row.join('')).join('|');
-        return `${boardStr}_${move.column}_${move.row}_${depth}_${isMaximizing}`;
+        return `${boardStr}_${move.column}_${move.row}_${depth}_${isAIMove}`;
     }
 
-    simulateMove(board: COLOR[][], move: BoardLocation): COLOR[][] {
+    simulateMove(board: COLOR[][], move: BoardLocation, color: PLAYER_COLOR): COLOR[][] {
         const newBoard = board.map(row => [...row]);
-        newBoard[move.row][move.column] = this.color; 
+        newBoard[move.row][move.column] = color;
         return newBoard;
     }
 
@@ -322,10 +352,7 @@ export class AIIterative extends Connect4AI {
         for (let row = 0; row < board.length; row++) {
             for (let col = 0; col < board[0].length; col++) {
                 if (board[row][col] === BLANK) {
-                    const testBoard = board.map(r => [...r]);
-                    testBoard[row][col] = this.color;
-
-                    if (this.hasWinningSequence(testBoard, row, col, this.color)) {
+                    if (this.hasWinningSequence(board, row, col, this.color)) {
                         opportunities += 50;
                     }
                 }
@@ -341,10 +368,7 @@ export class AIIterative extends Connect4AI {
         for (let row = 0; row < board.length; row++) {
             for (let col = 0; col < board[0].length; col++) {
                 if (board[row][col] === BLANK) {
-                    const testBoard = board.map(r => [...r]);
-                    testBoard[row][col] = this.player1Color;
-
-                    if (this.hasWinningSequence(testBoard, row, col, this.player1Color)) {
+                    if (this.hasWinningSequence(board, row, col, this.player1Color)) {
                         blockingValue += 40; 
                     }
                 }
@@ -388,6 +412,7 @@ export class AIIterative extends Connect4AI {
         return pattern;
     }
 
+    // Whether a piece of `player` at this spot is part of four in a row. The spot itself can still be empty.
     hasWinningSequence(board: COLOR[][], row: number, col: number, player: COLOR): boolean {
         const directions = [
             [0, 1],   // horizontal

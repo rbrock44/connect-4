@@ -172,19 +172,32 @@ describe('a-i-iterative', () => {
     });
 
     it('should recognize a forced win that only shows up through the deep search, not the one-move guards', () => {
-        // Two of the AI's own pieces stacked on column 0. Playing column 0 again
-        // only makes three in a row (not an immediate win), so the findWinningMove
-        // guard can't see this - only the recursive evaluateMoveWithDP search,
-        // which plays out far enough to see the vertical four two moves later,
-        // can tell this is a forced win.
-        const board = createEmptyBoard().addRepeatedMoves(0, RED, 2);
-        const continueMove = createLocation(findRowToPlacePiece(board, 0), 0);
-
-        const score = ai.evaluateMoveWithDP(board, continueMove, [], ai.depth);
-        expect(score).toBe(10000);
+        // Two of the AI's pieces side by side on the bottom row with open space around
+        // them. A third one next to them threatens both ends, and the player can only
+        // block one, so the search has to see past the player's reply to find it.
+        const board = createEmptyBoard().addMoveToBoard(2, RED).addMoveToBoard(3, RED);
 
         const move = ai.getMove(board, []);
-        expect({ row: move.row, column: move.column }).toEqual({ row: continueMove.row, column: continueMove.column });
+
+        expect([1, 4]).toContain(move.column);
+        expect(ai.evaluateMoveWithDP(board, move, [], ai.depth)).toBe(10000);
+    });
+
+    it('should expect the player to block rather than count on winning', () => {
+        // Three stacked pieces only win if the player leaves the column alone.
+        const board = createEmptyBoard().addRepeatedMoves(0, RED, 2);
+
+        expect(ai.evaluateMoveWithDP(board, createLocation(3, 0), [], ai.depth)).toBeLessThan(10000);
+    });
+
+    it('should stop the player from setting up two threats at once', () => {
+        // The same open pair, but the player's. Any move that leaves both sides open loses.
+        const board = createEmptyBoard().addMoveToBoard(2, YELLOW).addMoveToBoard(3, YELLOW);
+
+        const move = ai.getMove(board, []);
+
+        expect([0, 1, 4, 5]).toContain(move.column);
+        expect(ai.evaluateMoveWithDP(board, createLocation(5, 6), [], ai.depth)).toBe(-10000);
     });
 
     it('should return a legal, in-bounds column on a nearly full board', () => {
