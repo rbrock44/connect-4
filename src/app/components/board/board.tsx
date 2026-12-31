@@ -71,9 +71,12 @@ const Board = () => {
         if (gameOver) return;
 
         setProcessingClick(true);
+        let game = activeGame;
         // is first move?
         if (!gameStarted) {
-            setActiveGame(startGame(player1Color, player2Color, player2Type))
+            // State only updates on the next render, so this turn uses the new game directly.
+            game = startGame(player1Color, player2Color, player2Type);
+            setActiveGame(game);
             setGameStarted(true);
         }
 
@@ -83,7 +86,7 @@ const Board = () => {
             ? moveHistory.slice(0, moveHistoryIndex + 1)
             : moveHistory;
         if (historyBeforeMove !== moveHistory) {
-            activeGame.moves = activeGame.moves.slice(0, historyBeforeMove[historyBeforeMove.length - 1].movesLength);
+            game.moves = game.moves.slice(0, historyBeforeMove[historyBeforeMove.length - 1].movesLength);
         }
 
         let newBoard = board.map(row => [...row]);
@@ -101,7 +104,7 @@ const Board = () => {
                 column: col,
                 playerMoveType: firstPlayerTurn ? PLAYER1 : PLAYER2
             }
-            activeGame.moves.push(playerMove);
+            game.moves.push(playerMove);
             console.log(firstPlayerTurn ? PLAYER1 : PLAYER2 + ' MOVE: ', foundIndex, col)
 
             let newFirstPlayerTurn = firstPlayerTurn;
@@ -115,7 +118,7 @@ const Board = () => {
             const status: Status = checkEverything(player1Color, newBoard);
             finalStatus = status;
             if (status.isGameOver) {
-                handleGameOver(status, newBoard);
+                handleGameOver(game, status, newBoard);
             } else {
                 if (shouldMakeNextMove(player2Type)) {
                     const dummyBoard = newBoard.map(row => [...row]);
@@ -128,13 +131,13 @@ const Board = () => {
                         column: col,
                         playerMoveType: 'ai'
                     }
-                    activeGame.moves.push(aiMove);
+                    game.moves.push(aiMove);
                     moveDescription = describeMove('AI', move.column);
 
                     const newStatus: Status = checkEverything(player1Color, newBoard);
                     finalStatus = newStatus;
                     if (newStatus.isGameOver) {
-                        handleGameOver(newStatus, newBoard);
+                        handleGameOver(game, newStatus, newBoard);
                     }
                 } else {
                     // human player -> invert who's turn it is
@@ -153,7 +156,7 @@ const Board = () => {
                 gameOver: finalStatus.isGameOver,
                 winner: finalStatus.isGameOver ? finalStatus.winner : '',
                 winningCells: finalStatus.isGameOver ? finalStatus.winningCells : [],
-                movesLength: activeGame.moves.length,
+                movesLength: game.moves.length,
             };
             const updatedMoveHistory = [...historyBeforeMove, snapshot];
             setMoveHistory(updatedMoveHistory);
@@ -163,7 +166,7 @@ const Board = () => {
         setProcessingClick(false);
     };
 
-    function handleGameOver(status: Status, finalBoard: COLOR[][]): void {
+    function handleGameOver(game: ActiveGame, status: Status, finalBoard: COLOR[][]): void {
         setGameOver(true);
         setWinningCells(status.winningCells);
         setWinner(status.winner);
@@ -174,7 +177,7 @@ const Board = () => {
                 winningCells: status.winningCells,
                 winner: status.winner
             }
-            const updatedHistory = [...gameHistory, endGame(activeGame, endedGame)];
+            const updatedHistory = [...gameHistory, endGame(game, endedGame)];
             setGameHistory(updatedHistory);
             saveGameHistory(updatedHistory);
         }
