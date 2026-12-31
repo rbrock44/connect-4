@@ -77,6 +77,13 @@ describe('Board', () => {
         expect(game.moves.map(move => move.playerMoveType)).toEqual(['player1', 'ai', 'player1', 'ai', 'player1', 'ai', 'player1']);
     });
 
+    it('should record the AI in the column it played, not the one you clicked', () => {
+        open('iterative');
+        winInColumn(0);
+
+        expect(savedGames()[0].moves.map(move => move.column)).toEqual([0, 1, 0, 1, 0, 1, 0]);
+    });
+
     it('should keep the next game separate from the one before', () => {
         open('iterative');
         winInColumn(0);

@@ -128,7 +128,7 @@ const Board = () => {
                     console.log('AI MOVE: ', move.row, move.column)
 
                     const aiMove: Move = {
-                        column: col,
+                        column: move.column,
                         playerMoveType: 'ai'
                     }
                     game.moves.push(aiMove);
